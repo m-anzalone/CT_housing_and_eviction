@@ -1,0 +1,936 @@
+---
+title: "Final Report - CT Evictions and Covid-Era Renter Protections"
+author: "Matthew Anzalone"
+toc: true
+number-sections: true
+highlight-style: pygments
+format: 
+  html: 
+    code-fold: true
+    html-math-method: katex
+    embed-resources: true
+    self-contained-math: true
+    geometry: margin=1in	
+    fontsize: 11pt
+execute: 
+  working-directory: here
+  echo: false
+  warning: false
+  message: false
+cite-method: citeproc
+link-citations: true
+suppress-bibliography: false
+bibliography: ../references.bib 
+csl: apa.csl
+---
+
+# Introduction
+Eviction is a harrowing experience that affects thousands of Connecticut residents yearly, with nearly 133,000 households being cost burdened, meaning that they spend 50% or more of their income on rent (@ADELAIYE25). This has led to an evolving eviction and housing crisis in CT, leading policy experts to search for solutions to increasing housing insecurity. Much of the issue with eviction stems from housing affordability. Generally, households would optimally never spend over 30% of their income on housing/rent, but this can be difficult to achieve in the current housing climate. According to a Connecticut Voices for Children release (@ADELAIYE23), "Over 32 percent of U.S. residents pay 30 percent or more of their household income on housing costs". In fact, the release continues to show that CT households are even more likely to be cost burdened than the U.S. average. This link between cost and eviction means that affordable housing is pivotal to lowering the likelihood of households facing eviction. The implications of failing to fix this eviction crisis are high and have long-lasting effects on families that go through them. 
+
+Voices for Children (@ADELAIYE23) highlights the fact that even a failed eviction filing has long-lasting impacts, in that it creates public court records, which are often used by landlords to deny future housing, leading to a downward spiral that leads to increased likelihood of homelessness and housing insecurity. It is also closely linked to falling into poverty (@ADELAIYE23). These are not the only outcomes, though. 
+
+Eviction is also closely linked to worsening health outcomes. A 2024 study on a wide range of eviction-health studies corroborated the increasing findings that eviction has long-term physical and mental health consequences, including worsening mental health, injection drug use, exposure to infectious diseases, and even adverse birth outcomes in women (@SMITH24). The same study found semi-significant effects on children's health, as well as an overall effect of eviction on the success or failure of managing chronic conditions, including cardiovascular diseases and diabetes. Additionally, and importantly for this report, reducing evictions is pivotal to curbing the spread of highly infectious diseases such as Covid-19. 
+
+During the Covid pandemic, halting evictions became extremely important to stop the spread of the disease. Not only did the pandemic threaten to further endanger individuals if they were forced to leave home, but the economic shutdowns made it far more likely that one would lose their income and thus their housing security. In early 2020 and 2021, it was estimated that 17% of renters imminently feared eviction given economic conditions (@USDHUD21). 
+
+Due to the increased dangers of eviction (both in likelihood and consequence), the Covid years saw a host of short-term housing policies aimed at preventing eviction. This report aims to examine the effects of one Covid-era eviction prevention measure in CT. Namely, CT Executive Order 12D (EO 12D, June 30, 2021), which, according to an Office of Legislative Research report:
+
+> EO 12D modified eviction procedures following the cessation of the moratorium (June 30, 2021), including:  
+> 1. requiring residential landlords to (a) complete and submit the landlord's portion of a UniteCT application before delivering a notice to quit for nonpayment of rent to a tenant and (b) include the applicable UniteCT case number with the notice to quit (UniteCT is the state's emergency rental assistance program, administered by the Department of Housing, to disburse federal pandemic-related rental relief funding);  
+> 2. requiring residential landlords to serve a notice to quit at least 30 days before the time specified in the notice to quit;  
+> 3. allowing tenants to cure a notice to quit for nonpayment of rent during this 30-day notice period, including through a UniteCT application for rental assistance;  
+> 4. requiring residential landlords to include an English and Spanish copy of the UniteCT flyer with a notice to quit (the order also required a copy of the CDC Declaration to be included through July 30, 2021); and  
+> 5. staying summary process proceedings, except those brought only on the ground of serious nuisance, if the landlord or tenant applies to the UniteCT program for rental assistance, for 30 days or until a decision is made on the application, whichever is sooner and if the application is approved, the stay remains in effect until the UniteCT payment is made and the summary process action is withdrawn or dismissed.  
+
+These rental protections ran from June 30, 2021, to February 15, 2022. The main question of this paper is whether these rental protections had an effect on eviction frequency and, consequentially, whether similar measures can be implemented to reduce the current eviction crisis in Connecticut. Organizations such as the Eviction Lab highlight a large drop in evictions during the pandemic era (@HEPBURN22), eviction moratoriums arguably having the largest impact. Less extreme protections, such as the post-moratorium executive policies, can, hopefully, lead to a similarly substantial reduction in evictions and threats to housing security. 
+
+# Data Importation and Cleaning
+
+```{python}
+import os
+import numpy as np
+from census import Census
+from us import states
+import pandas as pd
+import re
+import matplotlib as mpl
+import matplotlib.pyplot as plt
+import geopandas as gpd
+from scipy.stats import pearsonr
+import seaborn as sns
+from sklearn.model_selection import train_test_split, GridSearchCV
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.metrics import mean_squared_error, r2_score
+from sklearn.linear_model import LinearRegression
+from sklearn.linear_model import Lasso, LassoCV
+from pykrige.rk import RegressionKriging
+import libpysal
+from pysal.explore import esda
+import statsmodels.api as sm
+from sklearn.preprocessing import StandardScaler
+```
+```{python}
+os.chdir("C:/Users/stars/intro_to_data_science/final_project/final-project-m-anzalone")
+```
+
+```{python}
+def clean_rename(frame):
+  frame.columns = (
+    frame.columns.str.lower()
+    .str.strip()
+    .str.replace("/", "")
+    .str.replace(" ", "_")
+    .str.replace("-", "_")
+    .str.replace("’", "")
+  )
+
+```
+
+## Importation
+This report uses 4 main sources of data:  
+1. Weekly eviction data provided by [The Eviction Lab](https://evictionlab.org/eviction-tracking/get-the-data/)  
+2. Affordable housing data (town level) provided by [CT Open Data](https://data.ct.gov/Housing-and-Development/Affordable-Housing-by-Town-2011-2023/3udy-56vi/about_data)  
+3. American Community Survey data obtained via the Census API.  
+4. CT crosswalk data provided by [CT Collaborative Data](https://github.com/CT-Data-Collaborative/2022-tract-crosswalk), for proper joining of ACS census-tract data, following the county-fips-code change of 2022. 
+```{python}
+full_acs_frame = pd.DataFrame()
+
+key = open("censusAPIkey.txt").read().strip()
+c = Census(key)
+
+for acs_year in range(2019, 2024):
+
+    acs_vars = {
+        # --- Population / Demographics ---
+        "B01003_001E": "total_population",
+        "B01001_003E": "male_under_5",
+        "B01001_027E": "female_under_5",
+        "B02001_002E": "white_population",
+        "B02001_003E": "black_population",
+        "B02001_005E": "asian_population",
+        "B03003_003E": "hispanic_population",
+
+        # --- Age ---
+        "B01002_001E": "median_age",
+        "B01001_020E": "male_20_to_24",
+        "B01001_044E": "female_20_to_24",
+
+        # --- Education ---
+        "B15003_017E": "high_school_graduate",
+        "B15003_022E": "bachelors_degree",
+        "B15003_025E": "graduate_degree",
+
+        # --- Income ---
+        "B19013_001E": "median_household_income",
+        "B19001_002E": "income_under_10k",
+        "B19001_017E": "income_over_200k",
+
+        # --- Poverty ---
+        "B17001_002E": "population_below_poverty",
+        "B17001_001E": "poverty_universe",
+
+        # --- Employment ---
+        "B23025_002E": "labor_force",
+        "B23025_005E": "unemployed",
+        "B23025_007E": "not_in_labor_force",
+
+        # --- Housing ---
+        "B25077_001E": "median_home_value",
+        "B25064_001E": "median_gross_rent",
+        "B25001_001E": "total_housing_units",
+        "B25002_002E": "occupied_units",
+        "B25002_003E": "vacant_units",
+
+        # --- Tenure ---
+        "B25003_002E": "owner_occupied_units",
+        "B25003_003E": "renter_occupied_units",
+
+        # --- Crowding ---
+        "B25014_005E": "occupied_units_1_5_or_more_persons_per_room",
+
+        # --- Rent burden ---
+        "B25070_007E": "rent_30_to_34_percent_income",
+        "B25070_010E": "rent_35_to_39_percent",
+        "B25070_011E": "rent_40_to_49_percent",
+        #"B25070_012E": "rent_50_or_more_percent",
+
+        # --- Race × Tenure ---
+        "B25003A_003E": "white_renter_occupied",
+        "B25003B_003E": "black_renter_occupied",
+        "B25003H_003E": "white_non_hispanic_renters",
+
+        # --- Housing Age ---
+        "B25034_001E": "housing_units_by_year_built_total",
+        "B25034_010E": "built_2010_or_later",
+        "B25034_007E": "built_1970_to_1979",
+        "B25034_003E": "built_before_1940",
+
+        # --- Household Type ---
+        "B11001_001E": "total_households",
+        "B11001_007E": "single_parent_households",
+
+        # --- Mobility ---
+        "B07001_017E": "moved_in_last_year",
+
+        # --- Transportation ---
+        "B08201_002E": "households_no_vehicle",
+    }
+
+    acs_data = c.acs5.get(
+        list(acs_vars.keys()) + ["NAME"],
+        {
+            "for": "tract:*",
+            "in": "state:09 county:*"
+        },
+        year=acs_year
+    )
+
+    acs_frame = pd.DataFrame(acs_data)
+
+    acs_frame.rename(columns=acs_vars, inplace=True)
+
+    # Fix FIPS column names
+    acs_frame.rename(columns={
+        "state": "state_fips",
+        "county": "county_fips",
+        "tract": "tract_fips"
+    }, inplace=True)
+
+    # Create full GEOID
+    acs_frame["geoid"] = (
+        acs_frame["state_fips"] +
+        acs_frame["county_fips"] +
+        acs_frame["tract_fips"]
+    )
+
+    acs_frame["town"] = (
+        acs_frame["NAME"]
+        .str.extract(r"Census Tract \d+,\s+(.*?),\s+Connecticut")[0]
+    )
+
+    acs_frame["year"] = acs_year
+
+    clean_rename(acs_frame)
+
+    full_acs_frame = pd.concat([full_acs_frame, acs_frame], ignore_index=True)
+
+full_acs_frame["year"] = full_acs_frame["year"].astype(str)
+full_acs_frame["tract_name"] = full_acs_frame["name"].str.extract(r"Census Tract (\d+(?:\.\d+)?)")
+```
+
+## Census Fips Modernization
+
+A CT fips-code crosswalk file was used to modernize geoid values to agree with the post 2022 county-code-change in Connecticut. The 8 counties were scrapped on the geocode level in favor of 9 planning regions to be used from 2022 onward when categorizing census data. 
+
+
+```{python}
+afford_frame = pd.read_csv("data/Affordable_Housing_by_Town_2011-2023_20251024.csv")
+clean_rename(afford_frame)
+
+cols = ['census_units', 'government_assisted', 'tenant_rental_assistance', 'single_family_chfa_usda_mortgages',
+       'deed_restricted_units', 'total_assisted_units', 'percent_affordable']
+
+afford_frame[cols] = afford_frame[cols].apply(
+    lambda col: col.str.replace(",", "")
+)
+afford_frame[cols] = afford_frame[cols].apply(
+    lambda col: col.str.replace("%", "")
+)
+
+afford_frame[cols] = afford_frame[cols].astype(float)
+
+afford_frame["percent_affordable"] = afford_frame["percent_affordable"] / 100
+
+
+
+eviction_frame = pd.read_csv("data/connecticut_weekly_2020_2021.csv", dtype = {"GEOID": str})
+clean_rename(eviction_frame)
+
+crosswalk_frame = pd.read_csv("data/2022tractcrosswalk.csv", dtype = {"tract_fips_2020": str})
+clean_rename(crosswalk_frame)
+
+evictions_town_named_frame = eviction_frame.merge(crosswalk_frame, how  = "left", left_on = "geoid", right_on = "tract_fips_2020")
+```
+
+## Data Cleaning/Missingness
+The years 2024 and 2025 are dropped because there is no supporting data from the other sources yet for those years. This brings the number of observations from above 260,000 to around 180,000. 
+
+There are 420 rows that do not have a town name or prepandemic eviction baseline associated with them. These are dropped and assumed to not have a large impact on findings. In the case of missing town name, there is no way of inferring which town they belong to. In the case of missing prepandemic baseline, all missing prepandemic baseline values come from the census geography "09003417300" in the town of New Britain. This can be shown to be true in the original, pre-merged eviction dataset too. The pre-merged dataset shows that this geoid has an NA value for every one of the 301 weeks included in the data. Therefore, imputation is not possible, as there are no observations for this census geography to base the imputations on without generalizing to other census areas in New Britain. So, these rows are dropped outright and assumed to not make a large impact on findings because they are such a small number of total observations (only 0.12%). There are then 105 remaining geoid values that have no census data. These are dropped to preserve data integrity and again assumed to be such a small part of the overall dataset to not cause an issue. This brings the total number of observations used in calculations to 180,285.
+```{python}
+#afford_frame.columns
+afford_frame = afford_frame[
+  ['year', 
+  'town', 
+  'census_units', 
+  'government_assisted',
+  'tenant_rental_assistance', 
+  'single_family_chfa_usda_mortgages',
+  'deed_restricted_units', 
+  'total_assisted_units', 
+  'percent_affordable'
+  ]
+]
+afford_frame["year"] = afford_frame["year"].astype("str")
+#afford_frame.head()
+
+
+#evictions_town_named_frame.columns
+evictions_town_named_frame = evictions_town_named_frame[
+      ['geoid', 'week', 'week_date', 'filings_2020', 'filings_avg',
+      'filings_avg_prepandemic_baseline', 'town_name']
+]
+evictions_town_named_frame["year"] = evictions_town_named_frame["week_date"].str[:4]
+evictions_town_named_frame = evictions_town_named_frame[
+  ~evictions_town_named_frame["year"].isin(["2025", "2024"])
+  ]
+evictions_town_named_frame = evictions_town_named_frame.rename(columns = {"town_name": "town"})
+#evictions_town_named_frame.head()
+
+```
+
+```{python}
+
+full_acs_frame["year"] = full_acs_frame["year"].astype(str)
+crosswalk_frame["tract_name"] = crosswalk_frame["tract_name"].astype(str)
+crosswalk_frame["tract_fips_2020"] = crosswalk_frame["tract_fips_2020"].astype(str)
+crosswalk_frame["tract_fips_2022"] = crosswalk_frame["tract_fips_2022"].astype(str)
+
+frame = evictions_town_named_frame.merge(crosswalk_frame, how = "left", left_on= "geoid", right_on= "tract_fips_2020")
+
+mask = frame['year'].isin(["2022", "2023"])  # Only rows for 2022 or 2023
+frame.loc[mask, 'geoid'] = "0" + frame.loc[mask, "tract_fips_2022"]
+
+frame = frame.merge(full_acs_frame, how = "left", on = ["geoid", "year"])
+
+frame = frame.merge(afford_frame, how = "left", left_on = ["year", "town_x"], right_on= ["year", "town"])
+```
+
+```{python}
+#print(frame.isna().sum().to_string())
+
+frame = frame.drop("town_y", axis = 1)
+frame = frame.dropna(subset = ["filings_avg_prepandemic_baseline"])
+frame = frame.dropna(subset = ["town_x"])
+frame = frame.dropna(subset = ["name"])
+
+#print(frame.isna().sum().to_string())
+```
+
+## Eviction Moratorium and Protection Variable Creation
+Two dummy variables are created to demonstrate the Covid-era Connecticut eviction moratorium executive order, starting April 10th, 2020, and ending June 30th, 2021, and the following renter protection executive order, which ran from June 30th, 2021, to February 15th, 2022. These cutoff dates are represented in the report data as weeks 16 and 80, and week 80 and 113, respectively. The dummy variables are non-overlapping, and as the moratorium ends, the protections begin. The weeks before April 10th, 2020, and after February 15th, 2022, are used as pseudo control groups for calculations.  
+```{python}
+frame.loc[frame.index, "moratorium"] = (
+    ((frame["week"] >= 16) & (frame["week"] < 80)).astype(bool)
+)
+
+frame.loc[frame.index, "protections"] = (
+    ((frame["week"] >= 80) & (frame["week"] < 113)).astype(bool)
+)
+```
+## Variable Explanation
+The variables used in calculation are listed below with descriptions: 
+
+| Variable Name | Description |
+|---------------|-------------|
+| total_population | Total number of people living in the area |
+| male_under_5 | Number of males under age 5 |
+| female_under_5 | Number of females under age 5 |
+| white_population | Number of people identifying as White |
+| black_population | Number of people identifying as Black or African American |
+| asian_population | Number of people identifying as Asian |
+| hispanic_population | Number of people identifying as Hispanic or Latino |
+| median_age | Median age of the population |
+| male_20_to_24 | Number of males aged 20 to 24 |
+| female_20_to_24 | Number of females aged 20 to 24 |
+| high_school_graduate | Number of people with a high school diploma |
+| bachelors_degree | Number of people with a bachelor's degree |
+| graduate_degree | Number of people with a graduate or professional degree |
+| median_household_income | Median income of households in dollars |
+| income_under_10k | Number of households earning under $10,000 |
+| income_over_200k | Number of households earning over $200,000 |
+| population_below_poverty | Number of people living below the poverty line |
+| poverty_universe | Total population for whom poverty status is determined |
+| labor_force | Number of people in the labor force |
+| unemployed | Number of people unemployed |
+| not_in_labor_force | Number of people not in the labor force |
+| median_home_value | Median value of owner-occupied homes |
+| median_gross_rent | Median monthly rent including utilities |
+| total_housing_units | Total number of housing units |
+| occupied_units | Number of occupied housing units |
+| vacant_units | Number of vacant housing units |
+| owner_occupied_units | Number of owner-occupied units |
+| renter_occupied_units | Number of renter-occupied units |
+| occupied_units_1_5_or_more_persons_per_room | Number of occupied units with 1.5+ persons per room (crowding) |
+| rent_30_to_34_percent_income | Number of renters spending 30–34% of income on rent |
+| rent_35_to_39_percent | Number of renters spending 35–39% of income on rent |
+| rent_40_to_49_percent | Number of renters spending 40–49% of income on rent |
+| white_renter_occupied | Number of White renter-occupied units |
+| black_renter_occupied | Number of Black renter-occupied units |
+| white_non_hispanic_renters | Number of White non-Hispanic renters |
+| housing_units_by_year_built_total | Total number of housing units by year built |
+| built_2010_or_later | Number of units built in 2010 or later |
+| built_1970_to_1979 | Number of units built between 1970 and 1979 |
+| built_before_1940 | Number of units built before 1940 |
+| total_households | Total number of households |
+| single_parent_households | Number of households headed by a single parent |
+| moved_in_last_year | Number of people who moved into the area within the last year |
+| households_no_vehicle | Number of households with no vehicles available |
+| census_units | Total census units (geographic units used in ACS data) |
+| government_assisted | Number of housing units receiving government assistance |
+| tenant_rental_assistance | Number of tenants receiving rental assistance |
+| single_family_chfa_usda_mortgages | Number of single-family homes financed with CHFA/USDA mortgages |
+| deed_restricted_units | Number of housing units with deed restrictions |
+| total_assisted_units | Total number of assisted housing units |
+| percent_affordable | Percentage of housing units considered affordable |
+| moratorium | Indicator variable for presence of eviction moratorium |
+| protections | Indicator variable for additional tenant protections |
+
+# Data Exploration
+
+## Eviction Frequency By week
+Below is a graph of eviction filing frequency by week for the years 2019-2023. The cutoff dates of the eviction moratorium and tenant protection policies are delineated by vertical lines, clearly showing the response evictions had to the policies. Importantly, the graph highlights the fact that, while the eviction moratorium undoubtedly had more of an effect on evictions than the tenant protection policies did, there is still a significant decrease in evictions when compared to the tail areas. There is no formal discontinuity examination in this report, but there appears to be a significant change across policy shifts, as there is a very apparent jump. The tenant protection area of the graph is assumed to not be wholly a lagged effect from lifting the eviction moratorium. 
+
+```{python}
+weekly_filings = frame.groupby('week', as_index=False)['filings_2020'].sum()
+weekly_filings = weekly_filings.sort_values('week')
+
+
+plt.figure(figsize=(6.5,4))
+plt.plot(weekly_filings['week'], weekly_filings['filings_2020'], marker='o', linestyle='-')
+plt.xlabel('Week')
+plt.ylabel('Total Filings')
+plt.title('Total Eviction Filings by Week')
+
+
+for week in [16, 80, 113]:
+    plt.axvline(x=week, color='red', linestyle='--', alpha=0.7)
+
+plt.grid(True)
+plt.xticks(rotation=45)
+plt.tight_layout()
+plt.show()
+
+```
+
+## Yearly Eviction Mapping (2019 - 2023)
+
+Eviction filings by town can be seen to decrease in concentration from 2020 to 2022, with maps remaining very similar during this time. 2019 and 2023 eviction numbers are observed to be higher, especially in the Hartford, New Haven, and Bridgeport areas. 2019 evictions are much more highly concentrated than those during and following the Covid-era moratorium and protections, perhaps suggesting less housing stress in highly populated areas. 
+```{python}
+towns_frame = gpd.read_file(
+    "https://www2.census.gov/geo/tiger/TIGER2023/COUSUB/tl_2023_09_cousub.zip"
+)
+towns_frame = towns_frame[towns_frame["COUSUBFP"] != "00000"]
+len(towns_frame["NAME"])
+
+frame = frame.merge(towns_frame, how = "left", left_on = "town", right_on = "NAME")
+
+geo_frame = gpd.GeoDataFrame(frame, geometry='geometry')
+```
+
+```{python}
+years = [2019, 2020, 2021, 2022, 2023]
+
+# 3 rows x 2 columns grid
+fig, axes = plt.subplots(3, 2, figsize=(6.5, 9))  # narrower width for Quarto
+axes = axes.flatten()
+
+legend_info = {}
+
+for i, year in enumerate(years):
+
+    df_year = geo_frame[geo_frame["year"] == str(year)]
+    
+
+    annual = df_year.groupby("town_x", as_index=False).agg({
+        "filings_2020": "sum",
+        "geometry": "first"
+    })
+
+
+    annual = gpd.GeoDataFrame(annual, geometry="geometry", crs=geo_frame.crs)
+
+
+    vmin = annual["filings_2020"].quantile(0.10)
+    vmax = annual["filings_2020"].quantile(0.90)
+    cmap = "OrRd"
+
+
+    legend_info = {"vmin": vmin, "vmax": vmax, "cmap": cmap}
+
+
+    annual.plot(
+        column="filings_2020",
+        cmap=cmap,
+        vmin=vmin,
+        vmax=vmax,
+        edgecolor="black",
+        linewidth=0.5,
+        ax=axes[i],
+        legend=False
+    )
+
+    axes[i].set_title(f"Eviction Filings {year}", fontsize=12)
+    axes[i].axis("off")
+
+
+if len(years) < len(axes):
+    axes[-1].axis("off")
+
+
+ax_leg = axes[-1]
+ax_leg.axis("off")
+
+norm = mpl.colors.Normalize(vmin=legend_info["vmin"], vmax=legend_info["vmax"])
+cmap = mpl.colormaps.get_cmap(legend_info["cmap"])
+sm = mpl.cm.ScalarMappable(norm=norm, cmap=cmap)
+sm.set_array([])
+
+cbar = fig.colorbar(sm, ax=ax_leg, fraction=0.8, pad=0.05)
+cbar.set_label("Eviction Filings (10th–90th percentile)", fontsize=12)
+
+plt.tight_layout()
+plt.show()
+
+```
+
+## Correlation/Pearson R
+Before carrying out calculations, correlations will be examined. A 2017 paper claims that several variables are more related to eviction likelihood than others, including race discrimination, gender, unemployment, and time since last move/eviction (@DESMOND17). These are found to be widely relevant to this report's calculations via the correlations below. Variables with correlations of |0.15| and higher are shown.
+```{python}
+frame_int_mor_prot = frame
+frame_int_mor_prot["moratorium"] = frame_int_mor_prot["moratorium"].astype(int)
+frame_int_mor_prot["protections"] = frame_int_mor_prot["protections"].astype(int)
+
+variable_list = ['total_population', 'male_under_5', 'female_under_5', 'white_population',
+       'black_population', 'asian_population', 'hispanic_population', 'median_age', 'male_20_to_24',
+       'female_20_to_24', 'high_school_graduate', 'bachelors_degree', 'graduate_degree',
+       'median_household_income', 'income_under_10k', 'income_over_200k', 'population_below_poverty',
+       'poverty_universe', 'labor_force', 'unemployed', 'not_in_labor_force', 'median_home_value',
+       'median_gross_rent', 'total_housing_units', 'occupied_units', 'vacant_units',
+       'owner_occupied_units', 'renter_occupied_units', 'occupied_units_1_5_or_more_persons_per_room',
+       'rent_30_to_34_percent_income', 'rent_35_to_39_percent', 'rent_40_to_49_percent',
+       'white_renter_occupied', 'black_renter_occupied', 'white_non_hispanic_renters',
+       'housing_units_by_year_built_total', 'built_2010_or_later', 'built_1970_to_1979',
+       'built_before_1940', 'total_households', 'single_parent_households', 'moved_in_last_year',
+       'households_no_vehicle','census_units', 'government_assisted', 'tenant_rental_assistance',
+       'single_family_chfa_usda_mortgages', 'deed_restricted_units', 'total_assisted_units',
+       'percent_affordable', 'moratorium', 'protections']
+
+correlation_list = []
+small_correlation = []
+
+for var in variable_list:
+  # Compute Pearson correlation
+  r, p = pearsonr(frame_int_mor_prot['filings_2020'], frame_int_mor_prot[var])
+
+  if abs(r) >= 0.15:
+    correlation_list.append({
+        "variable": var,
+        "correlation": r,
+        "p_value": p
+    })
+  
+  if abs(r) < 0.15:
+    small_correlation.append({
+        "variable": var,
+        "correlation": r,
+        "p_value": p
+    })
+
+  # Convert to DataFrame
+  correlation_frame = pd.DataFrame(correlation_list)
+  small_correlation_frame = pd.DataFrame(small_correlation)
+print(correlation_frame)
+```
+
+```{python}
+cols_to_corr = pd.Series("filings_2020")
+cols_to_corr = pd.concat([cols_to_corr, correlation_frame["variable"]], ignore_index=True)
+df_corr = frame[cols_to_corr]
+
+
+corr_matrix = df_corr.corr()  
+
+
+plt.figure(figsize=(6.5, 5))
+sns.heatmap(corr_matrix, annot=False, fmt=".2f", cmap='coolwarm', cbar=True)
+plt.title("Correlation Matrix")
+plt.show()
+
+```
+
+The correlations corroborate the findings of Desmond and Gershenson, with higher incidence of eviction being associated with Black and Hispanic identification and lower for white identification. Income variables such as cost burden and poverty are also predictors of higher eviction risk according to the correlation matrix. Though not shown, the protections variable has an extremely small linear correlation of -0.0349 predicted by the Pearson R correlation, still meaning that the protections reduce the incidence of evictions. This does not necessarily mean that there is not a more significant non-linear correlation that the Pearson R cannot account for. 
+
+# Regressions
+4 different regressions are run to examine the effect of the tenant protections on eviction filing numbers: a random forest regression model, spatial (kriging) regression model, Poisson generalized linear model, and lasso regression model. For each of them, a mean-squared value is calculated on test data, and they are then compared to inform the final interpretation of variable importance and magnitude. Therefore, the importance of variables will be discussed for the best-fitting models at the end of the report.
+
+## Random Forest
+The random forest model is used to capture potential non-linear relationships, though it is less easily interpretable than other models. The test graph for the random forest lacks point concentration around the 45-degree line, meaning that it is on the poorer side of approximation accuracy. However, the MSE is low, possibly because most predictions/actual values cluster around low values, causing an imbalance. 
+```{python}
+
+np.random.seed(123)
+
+X = frame[['total_population', 'male_under_5', 'female_under_5', 'white_population',
+       'black_population', 'asian_population', 'hispanic_population', 'median_age', 'male_20_to_24',
+       'female_20_to_24', 'high_school_graduate', 'bachelors_degree', 'graduate_degree',
+       'median_household_income', 'income_under_10k', 'income_over_200k', 'population_below_poverty',
+       'poverty_universe', 'labor_force', 'unemployed', 'not_in_labor_force', 'median_home_value',
+       'median_gross_rent', 'total_housing_units', 'occupied_units', 'vacant_units',
+       'owner_occupied_units', 'renter_occupied_units', 'occupied_units_1_5_or_more_persons_per_room',
+       'rent_30_to_34_percent_income', 'rent_35_to_39_percent', 'rent_40_to_49_percent',
+       'white_renter_occupied', 'black_renter_occupied', 'white_non_hispanic_renters',
+       'housing_units_by_year_built_total', 'built_2010_or_later', 'built_1970_to_1979',
+       'built_before_1940', 'total_households', 'single_parent_households', 'moved_in_last_year',
+       'households_no_vehicle','census_units', 'government_assisted', 'tenant_rental_assistance',
+       'single_family_chfa_usda_mortgages', 'deed_restricted_units', 'total_assisted_units',
+       'percent_affordable', 'moratorium', 'protections']]     # change "target" to your column name
+y = frame["filings_2020"]
+
+print(X.shape, y.shape)
+
+
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.2, random_state=42, 
+)
+
+
+rf = RandomForestRegressor(
+    n_estimators=300,
+    max_depth=None,
+    min_samples_split=2,
+    min_samples_leaf=1,
+    random_state=42,
+    n_jobs=-1
+)
+
+
+rf.fit(X_train, y_train)
+
+
+y_pred = rf.predict(X_test)
+
+
+mse_RF = mean_squared_error(y_test, y_pred)
+r2_RF = r2_score(y_test, y_pred)
+
+print(f"Mean Squared Error: {mse_RF:.3f}")
+print(f"R^2 Score: {r2_RF:.3f}")
+
+
+importances = pd.Series(rf.feature_importances_, index=X.columns)
+print("Top 10 Important Features:")
+print(importances.sort_values(ascending=False).head(10))
+
+```
+
+```{python}
+# Scatter plot of actual vs predicted
+plt.figure(figsize=(8, 6))
+plt.scatter(y_test, y_pred, alpha=0.5)
+plt.plot([y_test.min(), y_test.max()], [y_test.min(), y_test.max()], 'r--', lw=2)  # 45-degree line
+plt.xlabel("Actual filings_2020")
+plt.ylabel("Predicted filings_2020")
+plt.title("Random Forest Accuracy: Observed vs Predicted (Test Points)")
+plt.show()
+```
+
+## Spatial Regression (Kriging)
+
+This spatial regression is used to ensure the chance to account for area effects and spillovers between tract areas. If there is a strong spatial relationship, tracts will have an effect on one another when it comes to evictions. There is shown to be a very slight but significant spatial relationship (exemplified by the Moran's I value) and spatial clustering in the created map. There are no extremely strong spatial relationships, except for those already shown in eviction data in the data-exploration section. Again, the test vs. predicted graph shows poor approximation, with the large, low-value cluster likely creating most of the model accuracy. 
+```{python}
+
+np.random.seed(123)
+
+
+coords = geo_frame[['INTPTLON', 'INTPTLAT']].astype(float).values
+target = geo_frame['filings_2020'].astype(float).values
+predictors = geo_frame[['total_population', 'median_household_income', 'median_home_value']].astype(float).values
+
+# Downsample if too many points
+max_points = 5000
+if len(coords) > max_points:
+    idx = np.random.choice(len(coords), max_points, replace=False)
+    coords = coords[idx]
+    target = target[idx]
+    predictors = predictors[idx]
+
+
+x_train, x_test, p_train, p_test, y_train, y_test = train_test_split(
+    coords, predictors, target, test_size=0.2, random_state=123
+)
+
+
+k = 5
+w = libpysal.weights.KNN.from_array(x_train, k=k)
+w.transform = 'r'
+
+mi = esda.Moran(y_train, w)
+print(f"Moran's I: {mi.I:.4f}, p-value: {mi.p_sim:.4f}")
+if mi.p_sim < 0.05:
+    print("Significant spatial autocorrelation detected.")
+else:
+    print("No significant spatial autocorrelation detected.")
+
+
+reg_model = LinearRegression()
+rk = RegressionKriging(regression_model=reg_model, n_closest_points=10)
+rk.fit(p_train, x_train, y_train)
+
+
+buffer = 0.2  # degrees buffer
+lon_min, lon_max = coords[:,0].min() - buffer, coords[:,0].max() + buffer
+lat_min, lat_max = coords[:,1].min() - buffer, coords[:,1].max() + buffer
+
+gridx = np.linspace(lon_min, lon_max, 100)
+gridy = np.linspace(lat_min, lat_max, 100)
+gridxx, gridyy = np.meshgrid(gridx, gridy)
+grid_points = np.column_stack([gridxx.ravel(), gridyy.ravel()])
+
+# Use mean values of covariates for grid prediction
+grid_covariates = np.tile(p_train.mean(axis=0), (grid_points.shape[0], 1))
+
+# Predict over grid
+z_pred = rk.predict(grid_covariates, grid_points)
+z_pred_grid = z_pred.reshape(gridxx.shape)
+
+
+plt.figure(figsize=(10,8))
+plt.imshow(
+    z_pred_grid,
+    origin='lower',
+    extent=(lon_min, lon_max, lat_min, lat_max),
+    cmap='viridis',
+    alpha=0.8
+)
+plt.scatter(x_train[:,0], x_train[:,1], c=y_train, edgecolor='k', s=50)
+plt.colorbar(label='Filings')
+plt.title('Regression Kriging Predictions (Training Data)')
+plt.xlabel('Longitude')
+plt.ylabel('Latitude')
+plt.show()
+```
+
+```{python}
+y_test_pred = rk.predict(p_test, x_test)
+mse_KRG = mean_squared_error(y_test, y_test_pred)
+test_r2 = r2_score(y_test, y_test_pred)
+
+print(f"Test MSE: {mse_KRG:.2f}")
+print(f"Test R²: {test_r2:.3f}")
+
+plt.figure(figsize=(8, 8))
+plt.scatter(y_test, y_test_pred, alpha=0.5, edgecolor='k')
+plt.plot([y_test.min(), y_test.max()],
+         [y_test.min(), y_test.max()],
+         'r--', linewidth=2)
+plt.xlabel("Observed Filings")
+plt.ylabel("Predicted Filings")
+plt.title("Regression Kriging: Observed vs Predicted (Test Points)")
+plt.grid(True)
+plt.show()
+
+```
+
+## Poisson GLM
+The Poisson GLM is used to account for the dependent variable of the regression in a more traditional regression, given that calculations use eviction count data. The MSE is similar to the random forest regression and overall produces similar results to the previous two regressions. The approximation graph is also similar, with the same lower-valued cluster arguably driving fit.
+
+```{python}
+import statsmodels.api as sm
+
+np.random.seed(42)
+
+X_full = frame[['total_population', 'male_under_5', 'female_under_5', 'white_population',
+       'black_population', 'asian_population', 'hispanic_population', 'median_age', 'male_20_to_24',
+       'female_20_to_24', 'high_school_graduate', 'bachelors_degree', 'graduate_degree',
+       'median_household_income', 'income_under_10k', 'income_over_200k', 'population_below_poverty',
+       'poverty_universe', 'labor_force', 'unemployed', 'not_in_labor_force', 'median_home_value',
+       'median_gross_rent', 'total_housing_units', 'occupied_units', 'vacant_units',
+       'owner_occupied_units', 'renter_occupied_units', 'occupied_units_1_5_or_more_persons_per_room',
+       'rent_30_to_34_percent_income', 'rent_35_to_39_percent', 'rent_40_to_49_percent',
+       'white_renter_occupied', 'black_renter_occupied', 'white_non_hispanic_renters',
+       'housing_units_by_year_built_total', 'built_2010_or_later', 'built_1970_to_1979',
+       'built_before_1940', 'total_households', 'single_parent_households', 'moved_in_last_year',
+       'households_no_vehicle','census_units', 'government_assisted', 'tenant_rental_assistance',
+       'single_family_chfa_usda_mortgages', 'deed_restricted_units', 'total_assisted_units',
+       'percent_affordable', 'moratorium', 'protections']]
+
+y_full = frame['filings_2020']
+
+
+X_train, X_test, y_train, y_test = train_test_split(X_full, y_full, test_size=0.2, random_state=42)
+
+
+X_train_const = sm.add_constant(X_train)
+X_test_const = sm.add_constant(X_test, has_constant='add')
+
+
+poisson_model = sm.GLM(y_train, X_train_const, family=sm.families.Poisson()).fit()
+
+```
+
+```{python}
+print(poisson_model.summary())
+
+y_test_pred = poisson_model.predict(X_test_const)
+
+mse_POI = mean_squared_error(y_test, y_test_pred)
+print(f"Test MSE: {mse_POI:.2f}")
+
+plt.figure(figsize=(8, 8))
+plt.scatter(y_test, y_test_pred, alpha=0.5, edgecolor='k')
+plt.plot([y_test.min(), y_test.max()],
+         [y_test.min(), y_test.max()],
+         'r--', linewidth=2)
+plt.xlabel("Observed Filings")
+plt.ylabel("Predicted Filings")
+plt.title("Poisson Accuracy: Observed vs Predicted (Test Points)")
+plt.grid(True)
+plt.show()
+
+
+```
+
+```{python}
+coef = poisson_model.params
+
+coef_no_const = coef.drop("const", errors="ignore")
+
+importance_df = (
+    pd.DataFrame({
+        "variable": coef_no_const.index,
+        "coefficient": coef_no_const.values,
+        "abs_coefficient": np.abs(coef_no_const.values)
+    })
+    .sort_values("abs_coefficient", ascending=False)
+    .reset_index(drop=True)
+)
+
+
+
+```
+## Lasso Regression
+
+The lasso regression is used to isolate important variables as much as possible, dropping out any of lesser importance for the variable-importance interpretation phase (if the MSE is one of the lowest). The lasso performs averagely, with an MSE between that of the Poisson and the spatial regression. Again, the low-level cluster of points most likely drives most of the fit of the model. 
+```{python}
+
+np.random.seed(12)
+
+X = frame[['total_population', 'male_under_5', 'female_under_5', 'white_population',
+       'black_population', 'asian_population', 'hispanic_population', 'median_age', 'male_20_to_24',
+       'female_20_to_24', 'high_school_graduate', 'bachelors_degree', 'graduate_degree',
+       'median_household_income', 'income_under_10k', 'income_over_200k', 'population_below_poverty',
+       'poverty_universe', 'labor_force', 'unemployed', 'not_in_labor_force', 'median_home_value',
+       'median_gross_rent', 'total_housing_units', 'occupied_units', 'vacant_units',
+       'owner_occupied_units', 'renter_occupied_units', 'occupied_units_1_5_or_more_persons_per_room',
+       'rent_30_to_34_percent_income', 'rent_35_to_39_percent', 'rent_40_to_49_percent',
+       'white_renter_occupied', 'black_renter_occupied', 'white_non_hispanic_renters',
+       'housing_units_by_year_built_total', 'built_2010_or_later', 'built_1970_to_1979',
+       'built_before_1940', 'total_households', 'single_parent_households', 'moved_in_last_year',
+       'households_no_vehicle','census_units', 'government_assisted', 'tenant_rental_assistance',
+       'single_family_chfa_usda_mortgages', 'deed_restricted_units', 'total_assisted_units',
+       'percent_affordable', 'moratorium', 'protections']] 
+
+y = frame['filings_2020']
+
+feature_names = X.columns  # needed for coefficient table
+X_values = X.values
+y_values = y.values
+
+
+X_train, X_test, y_train, y_test = train_test_split(
+    X_values, y_values, test_size=0.2, random_state=42
+)
+
+
+scaler = StandardScaler()
+X_train_scaled = scaler.fit_transform(X_train)
+X_test_scaled = scaler.transform(X_test)
+
+
+lasso_cv = LassoCV(alphas=None, cv=5, max_iter=5000, random_state=42)
+lasso_cv.fit(X_train_scaled, y_train)
+
+print("Best alpha:", lasso_cv.alpha_)
+
+
+lasso = Lasso(alpha=lasso_cv.alpha_)
+lasso.fit(X_train_scaled, y_train)
+
+
+y_pred = lasso.predict(X_test_scaled)
+
+
+```
+
+```{python}
+
+mse_LAS = mean_squared_error(y_test, y_pred)
+r2 = r2_score(y_test, y_pred)
+print(f"Test MSE: {mse_LAS:.2f}")
+print(f"Test R^2: {r2:.3f}")
+
+
+coef_df = pd.DataFrame({
+    'feature': feature_names,
+    'coefficient': lasso.coef_
+}).sort_values(by='coefficient', key=abs, ascending=False)
+
+print(coef_df)
+
+```
+
+```{python}
+plt.figure(figsize=(8, 8))
+plt.scatter(y_test, y_pred, alpha=0.5, edgecolor='k')
+plt.plot([y_train.min(), y_train.max()],
+         [y_train.min(), y_train.max()],
+         'r--', linewidth=2)  # 1:1 line
+plt.xlabel("Observed Filings")
+plt.ylabel("Predicted Filings")
+plt.title("Lasso Regression: Observed vs Predicted (Test Points)")
+plt.grid(True)
+plt.show()
+```
+
+# Findings
+The models with the lowest MSE values are the random forest regression and the Poisson regression. For the purposes of this report, the findings of both will be examined. The variables' importance (and sign in the case of the Poisson regression) is detailed below. 
+
+The random forest regression puts high importance on the variables that the literature suggested would have the greatest effect, namely the number of African American renters, the poverty population, and household cost burden. Other notable variables, including the number of households without a vehicle, vacant housing units, mortgage assistance, and median home value, might be of use in further research. The number of renter-occupied units can arguably be interpreted as given, since the greater the number of renter-occupied units, the greater the likelihood of evictions intrinsically. However, most interestingly to this report, the tenant protection policies ranked as the 5th most important predictor of the number of evictions in a given census tract (the moratorium having high importance is taken as given). 
+
+A slightly different story is told by the Poisson regression's variable importance. The tenant protections rank as the 3rd most impactful predictor of lessened eviction rates. The other variables are not traditionally thought of as impactful in literature and include median age, population of males age 20 to 24, and overcrowded housing units. However, more traditionally expected variables such as cost burden (40 to 49 percent of income) and unemployment are also highlighted.
+
+Given the deviation from the literature in variable importance, the Poisson's results can arguably be taken with a grain of salt. The random-forest regression aligns more closely with other research, and so this report will err towards believing the random forest's results. This notwithstanding, it is likely, given the regression findings, that the tenant protections do well at reducing the incidence of eviction (assuming that the sign of the Poisson regression can be believed, even if the specifics of its findings are less than perfect). 
+```{python}
+mse_list = [{"model": "randomforest", "mse": mse_RF}, 
+            {"model": "spatial kriging", "mse": mse_KRG},
+            {"model": "Poisson", "mse": mse_POI},
+            {"model": "lasso", "mse": mse_LAS}]
+
+mse_frame = pd.DataFrame(mse_list)
+print(mse_frame)
+
+```
+
+```{python}
+print("Top 10 Important Features: Random Forest")
+print(importances.sort_values(ascending=False).head(10))
+print("")
+print("Top 10 Important Features: Poisson Regression")
+print(importance_df.head(10))
+```
+
+# Discussion/Conclusion
+The housing and eviction data surrounding the Covid era tells a story of the effectiveness of certain government policies in reducing the rates of eviction. Based on the findings of this report, one can more effectively argue in favor of similar tenant protections being adopted as a solution to the current eviction crisis in Connecticut. Barring a full eviction moratorium (as was shown to be highly effective at stopping evictions), such a policy can limit the mental and physical health damage, among other effects, to Connecticut residents due to evictions. These findings are limited by the current scope of data and the uncertainty still surrounding the economic and social dynamics of the Covid era. However, this research can be a potential jumping-off point, especially in light of the upcoming housing initiatives slated for 2026 and 2027. If more action is needed, tenant protections should be able to be cautiously implemented as part of a holistic housing policy agenda.  
+
+# Data
+Weekly Eviction Data for CT, by Census Tract:  
+    (Peter Hepburn, Jacob Haas, Renee Louis, Adam Chapnik, Danny Grubbs-Donovan, Olivia Jin, Jasmine Rangel, and Matthew Desmond. Eviction Tracking System: Version 2.0. Princeton: Princeton University, 2020.)  
+    www.evictionlab.org
+
+Affordable Housing Data by Town:  
+    (CT Open Data)  
+    https://data.ct.gov/Housing-and-Development/Affordable-Housing-by-Town-2011-2023/3udy-56vi/about_data
+      
+CT Census Tract to Town/Updated Tract ID:  
+    (CT Collaborative Data)  
+	https://github.com/CT-Data-Collaborative/2022-tract-crosswalk  
+

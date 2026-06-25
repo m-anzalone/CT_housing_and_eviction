@@ -1,0 +1,51 @@
+---
+title: "Affordable Housing and Eviction Risk in CT - Analysis of pre/post-Covid Discontinuity"
+author: "Matthew James Anzalone"
+date: "2025-10-24"
+format:
+  html:
+    colorlinks: true
+    linkcolor: blue
+    number-sections: true
+    geometry: margin=1in
+    fontsize: 11pt 
+cite-method: citeproc
+link-citations: true
+suppress-bibliography: false
+bibliography: ../references.bib # create your own bib file
+csl: apa.csl
+---
+
+# Introduction
+
+Evictions are a harrowing and disquieting experience for those forced to go through them. Uprooting one's life not only recontextualizes their day-to-day existence but also may force them into worse, more unstable housing situations or even homelessness. Because of this, there has been an increased interest in eviction data and analysis. Princeton's [Eviction Lab](https://evictionlab.org/) (founded in 2017) provided new sources of data to facilitate the study of evictions on a national, state, county, and census tract level. Analysis has revealed several salient trends concerning evictions, especially about groups more likely to experience eviction.
+
+One such analysis, a 2016 paper from Harvard, highlights eviction disparities, claiming that the paper was "the first study to rigorously investigate the determinants of eviction" @DESMOND2017362. Among their findings was the importance of social networks in the prevalence of evictions, in addition to the number of children in the household and job loss. In addition to this, a broader examination of eviction statistics, such as by the US Dept of Housing and Development, found that women, Latinx, and African Americans are more likely overall to experience eviction, which could unfairly concentrate the negative effects of eviction in certain populations @USDHUD. Such negative effects go beyond the standard threats of homelessness and upheaval, though.
+
+A 2024 meta-analysis paper published in Health & Place, examining 59 studies (from an initial pool of 2975), stated that:
+
+> Across studies and settings, we find compelling evidence that both individual-level and community-level exposures to eviction are associated with worsened physical and mental health for adults and children, with some studies finding that eviction's effects persisted for years
+
+which specifically highlights the stakes of failing to alleviate housing instability @SMITH2024103182. Furthermore, this increases the likelihood of housing issues spilling over into other areas of health and public well-being. Physical and mental health effects could just be the start. However, for the purposes of this paper, the threat of homelessness and negative health effects are taken as adequate to defend the analysis.
+
+Specifically, this analysis looks to examine the illustrative effects of the Covid-era eviction and rent moratoriums and their removal. This event will be used to examine the robustness of different towns to evictions, comparing across the percentage of affordable housing present. In addition, community health markers will be added in, if possible, to substantiate and examine the effect of social networks, as the Harvard paper found.
+
+# Specific Aims
+
+The aim of this analysis is to substantiate claims that affordable housing projects can reduce the likelihood of evictions and thus other negative outcomes such as those pertaining to public health. Additionally, utilizing data from the Joint Economic Committee, the analysis aims to point to specific variables that can be altered by policy to reduce the threat of eviction. 
+
+The research questions, specifically, will be whether a higher percentage of affordable housing will reduce the magnitude of the jump in evictions following the removal of the Covid-era rent/eviction moratorium. For example, if in a specific area, the resting pre-Covid eviction rate is 0.01% and the jump after Covid is only 0.005%, then it will be concluded that the affordable housing reduces the intensity of housing shocks. This will involve many controls to maintain precision. Similarly, would a higher number in the Joint Economic Committee's social capital index also lead to a reduction in post-Covid eviction magnitude?
+
+# Data
+
+The analysis will need eviction data on the town or census tract. This data can be obtained from the CT Open Data website. This data also includes the pre-Covid eviction rate per census tract. Controls for the analysis can be obtained from the US Census data website to be joined to the eviction data. Key variables used will be the number of evictions per week per census tract, the pre-pandemic eviction rate, median income, percentage of affordable units as a fraction of all units, etc. This data will fit both the scope and aims of the analysis (partially because I built the scope of the analysis around the data).
+
+# Methods and Research Design
+
+In addition to the standard data cleaning and data exploration, which will be used as a baseline for method construction, this analysis will use a linear-fixed-effect model to utilize the panel data given by the eviction data. This will allow for controls, which will reduce the likelihood of skewed results due to income interacting with the likelihood of eviction. The analysis will also visualize the discontinuity (if present) between pre-covid and post-covid eviction numbers. There must be careful care taken when utilizing the social-capital-index data, as it is created from ACS data and can therefore have high correlation with certain predictors of eviction, such as income. The data exploration will need to be extensive to rule out such correlations. The analysis will also utilize a DAG model to highlight the expected interactions between variables and backdoor paths.
+
+# Discussion
+
+The most challenging parts of the analysis will be uncovering and preserving the causal link between the dependent and independent variables. There are many overlapping relationships in health, income, and housing, and revealing the most accurate version of the model will be difficult. The outcomes will be limited by the variation in the data (at least as far as I think at the moment), since a discontinuity will be more apparent with higher variation. If this occurs, and the data is not correct for the analysis question, the first step will be to find additional control variables and transformations to enable causal conclusions. If this fails, the model will be examined and perhaps changed from a causal prediction to a predictive model such as random forest or gradient boosting.
+
+# References 
